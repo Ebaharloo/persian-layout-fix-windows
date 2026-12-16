@@ -2,7 +2,9 @@
 
 A tiny tray app that converts selected text between Persian and English keyboard layouts.
 Right now it is Windows-only. The browser extension and KDE/Linux widget live in the
-separate [persian-layout-fix](https://github.com/Ebaharloo/persian-layout-fix) repo.
+separate [persian-layout-fix](https://github.com/Ebaharloo/persian-layout-fix) repo. This Windows
+repo used to be named `PersianLayoutFix`; it was renamed to `persian-layout-fix-windows` so the
+platform is clear.
 
 ## What it does
 
