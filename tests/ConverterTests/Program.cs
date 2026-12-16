@@ -28,6 +28,9 @@ Check("persian -> english", fa, "sld");
 // Mixed digits and punctuation stay put; unmapped letters are left untouched.
 Check("mixed digits", "test123", new string(new[] { '\u0641', '\u062B', '\u0633', '\u0641' }) + "123");
 Check("e maps to th", "e", "\u062B");
+// Persian-Indic digits and the Persian full stop convert back to ASCII.
+Check("persian digits", new string(new[] { '\u06F1', '\u06F2', '\u06F3' }), "123");
+Check("persian full stop", "\u06D4", ".");
 Check("mixed case preserved", "hello!", new string(new[] { '\u0627', '\u062B', '\u0645', '\u0645', '\u062E', '!' }));
 
 // Forced direction with Persian input leaves it as-is.

@@ -30,6 +30,13 @@ namespace PersianLayoutFix
             var map = new Dictionary<char, char>();
             foreach (var kv in EnToFa)
                 map[kv.Value] = kv.Key; // last writer wins for collisions
+            // Self-mapping entries above map digits/punctuation to themselves, so the reverse
+            // map gets Latin keys. Add explicit Persian forms written by real Persian keyboards.
+            map['\u06F0'] = '0'; map['\u06F1'] = '1'; map['\u06F2'] = '2';
+            map['\u06F3'] = '3'; map['\u06F4'] = '4'; map['\u06F5'] = '5';
+            map['\u06F6'] = '6'; map['\u06F7'] = '7'; map['\u06F8'] = '8';
+            map['\u06F9'] = '9';
+            map['\u06D4'] = '.'; // Persian full stop
             return map;
         }
 

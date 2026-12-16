@@ -166,6 +166,8 @@ namespace PersianLayoutFix
             if (cfg.Ctrl) mod |= MOD_CONTROL;
             if (cfg.Shift) mod |= MOD_SHIFT;
             if (cfg.Win) mod |= MOD_WIN;
+            // A bare letter would block that key everywhere; always require a modifier.
+            if (mod == 0) { cfg.Alt = true; mod = MOD_ALT; }
             uint vk = VkFromString(cfg.Key);
             if (vk == 0) { vk = 0x50; cfg.Key = "P"; }
             bool ok = RegisterHotKey(Handle, HOTKEY_MAIN, mod, vk);
@@ -326,8 +328,13 @@ namespace PersianLayoutFix
 
         async Task ConvertSelectionAsync()
         {
-            // Wait until the hotkey modifiers are released so injected Ctrl+V cannot be swallowed.
+            // Wait until the hotkey modifiers are released so injected keys cannot be swallowed.
             for (int i = 0; i < 40 && IsModifierDown(); i++) await Task.Delay(10);
+            if (IsModifierDown())
+            {
+                Notify("Release the hotkey keys first, then press again.", ToolTipIcon.Warning);
+                return;
+            }
 
             string selected = null;
             bool viaClipboard = false;
@@ -348,8 +355,8 @@ namespace PersianLayoutFix
                 viaClipboard = true;
                 oldObj = TryGetClipboard();
                 if (Clipboard.ContainsText()) originalClipboard = Clipboard.GetText();
-                const string MARK = "\u0001PLF_MARK\u0001";
-                TrySetClipboardText(MARK);
+                // Clear first: any text captured afterwards must come from the app's copy.
+                TrySetClipboardText("");
                 SendCtrlC();
                 for (int i = 0; i < 30; i++)
                 {
@@ -359,7 +366,7 @@ namespace PersianLayoutFix
                         if (Clipboard.ContainsText())
                         {
                             var t = Clipboard.GetText();
-                            if (!string.IsNullOrEmpty(t) && t != MARK) { selected = t; break; }
+                            if (!string.IsNullOrEmpty(t)) { selected = t; break; }
                         }
                     }
                     catch { }
@@ -378,7 +385,18 @@ namespace PersianLayoutFix
 
             try
             {
-                SendText(converted); // type converted text in one shot, no clipboard
+                if (viaClipboard)
+                {
+                    // Ctrl+C left the selection in place; Ctrl+V replaces it with the converted text.
+                    TrySetClipboardText(converted);
+                    SendCtrlV();
+                }
+                else
+                {
+                    // Direct read left the selection in place; delete it, then type the replacement.
+                    SendDelete();
+                    SendText(converted);
+                }
                 Notify("Converted.", ToolTipIcon.Info);
             }
             catch (Exception)
@@ -421,15 +439,13 @@ namespace PersianLayoutFix
                     start = (int)((uint)msgStart & 0xFFFF); // LOWORD
                     end = (int)(((uint)msgStart >> 16) & 0xFFFF); // HIWORD
                 }
-                else
+                else if (IsRichEdit(focus))
                 {
-                    // Rich edit controls use a different message.
+                    // Rich edit controls use EM_EXGETSEL; the selection may exceed 64K.
                     var range = new CHARRANGE();
                     IntPtr lParam = Marshal.AllocHGlobal(Marshal.SizeOf(range));
                     try
                     {
-                        Marshal.StructureToPtr(range, lParam, false);
-                        SendMessage(focus, EM_GETSELTEXT, new IntPtr(0), lParam); // probe length
                         if (SendMessage(focus, EM_EXGETSEL, IntPtr.Zero, lParam) != IntPtr.Zero)
                             range = (CHARRANGE)Marshal.PtrToStructure(lParam, typeof(CHARRANGE));
                         start = range.cpMin; end = range.cpMax;
@@ -440,14 +456,13 @@ namespace PersianLayoutFix
                 if (end > start)
                 {
                     int len = end - start;
-                    var sb = new StringBuilder(len + 1);
-                    int got;
                     if (IsRichEdit(focus))
                     {
+                        // wParam is the buffer size in characters; allocate one extra for the null.
                         IntPtr buf = Marshal.AllocHGlobal((len + 1) * 2);
                         try
                         {
-                            got = SendMessage(focus, EM_GETSELTEXTW, new IntPtr(len + 1), buf).ToInt32();
+                            SendMessage(focus, EM_GETSELTEXTW, new IntPtr(len + 1), buf);
                             string s = Marshal.PtrToStringUni(buf);
                             if (!string.IsNullOrEmpty(s)) return s;
                         }
@@ -455,17 +470,18 @@ namespace PersianLayoutFix
                     }
                     else
                     {
-                        got = GetWindowTextLength(focus);
+                        // WM_GETTEXT is more reliable than GetWindowText for cross-process controls.
+                        var text = new StringBuilder(len + 2);
+                        SendMessage(focus, WM_GETTEXT, new IntPtr(len + 1), text);
+                        if (text.Length >= len) return text.ToString(0, len);
+
+                        int got = GetWindowTextLength(focus);
                         if (got > 0 && end <= got)
                         {
                             var full = new StringBuilder(got + 1);
                             GetWindowText(focus, full, full.Capacity);
                             if (full.Length >= end) return full.ToString(start, len);
                         }
-                        // WM_GETTEXT works for controls that do not answer GetWindowText.
-                        var text = new StringBuilder(len + 2);
-                        SendMessage(focus, WM_GETTEXT, new IntPtr(len + 1), text);
-                        if (text.Length >= len) return text.ToString(0, len);
                     }
                 }
                 return null;
@@ -491,6 +507,17 @@ namespace PersianLayoutFix
         }
 
         void SendCtrlC() => SendCtrlKey(0x43);
+        void SendCtrlV() => SendCtrlKey(0x56);
+
+        // Delete the current selection (VK_DELETE with scan code) before typing the replacement.
+        static void SendDelete()
+        {
+            ushort scan = 0x53; // VK_DELETE scan code
+            var inputs = new INPUT[2];
+            inputs[0] = MakeKey(0x2E, scan, 8u /*KEYEVENTF_SCANCODE*/);
+            inputs[1] = MakeKey(0x2E, scan, 8u | 2u /*KEYUP*/);
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
 
         IDataObject TryGetClipboard() { try { return Clipboard.GetDataObject(); } catch { return null; } }
         void TrySetClipboardText(string t) { try { Clipboard.SetText(t); } catch { } }
